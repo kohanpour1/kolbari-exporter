@@ -1,12 +1,9 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
-chcp 65001 >nul
-title Kolbari exporter
+title Kolbari dashboard
 
 set "PY="
-
-REM Prefer Python 3.12 or 3.11. Free-threaded 3.13t cannot run Playwright.
 py -3.12 -c "import sys" >nul 2>&1
 if not errorlevel 1 set "PY=py -3.12"
 
@@ -28,27 +25,11 @@ if not defined PY (
 )
 
 if not defined PY (
-  echo.
-  echo This PC is using free-threaded Python 3.13t.
-  echo Playwright cannot run on it.
-  echo.
-  echo Install regular Python 3.12 from:
-  echo   https://www.python.org/downloads/
-  echo During setup:
-  echo   - do NOT check free-threaded
-  echo   - DO check Add python.exe to PATH
-  echo Then run install.bat again.
-  echo.
+  echo Free-threaded Python 3.13t cannot run this program.
+  echo Install regular Python 3.12 and run install.bat again.
   pause
   exit /b 1
 )
 
-echo Using: %PY%
-%PY% kolbari_scraper.py
-if errorlevel 1 (
-  echo.
-  echo The program stopped with an error. Read the message above.
-)
-echo.
-pause
+start "Kolbari dashboard" %PY% kolbari_gui.py
 endlocal
