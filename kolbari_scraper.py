@@ -10,6 +10,19 @@ import os
 import datetime
 from typing import List, Dict
 
+if (
+    getattr(sys, "abiflags", "") == "t"
+    or sys.executable.lower().endswith("t.exe")
+    or "free-threading" in sys.version.lower()
+):
+    print("")
+    print("This is free-threaded Python 3.13t. Playwright cannot run on it.")
+    print("Install regular Python 3.12 from https://www.python.org/downloads/")
+    print("Do NOT check free-threaded. DO check Add python.exe to PATH.")
+    print("Then run install.bat and run.bat again.")
+    print("")
+    raise SystemExit(1)
+
 from openpyxl import Workbook
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 from rich.console import Console
@@ -20,7 +33,10 @@ from rich import box
 from rich.prompt import Confirm
 
 if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
     os.system("chcp 65001 >nul")
 
 console = Console(force_terminal=True)
