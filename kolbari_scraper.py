@@ -3,14 +3,12 @@
 """
 ربات استخراج اطلاعات کارتابل فرمانداری
 سامانه مبادلات مرزی (marz.tpo.ir)
-پشتیبانی کامل از زبان فارسی + رابط کاربری مدرن در ترمینال
 """
 
 import sys
 import os
-import time
 import datetime
-from typing import List, Dict, Any
+from typing import List, Dict
 
 import pandas as pd
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
@@ -19,16 +17,14 @@ from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, TimeElapsedColumn
 from rich.table import Table
 from rich import box
-from rich.prompt import Confirm, Prompt
+from rich.prompt import Confirm
 
-# تنظیم encoding برای پشتیبانی کامل از فارسی در ویندوز
 if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stdout.reconfigure(encoding="utf-8")
     os.system("chcp 65001 >nul")
 
 console = Console(force_terminal=True)
 
-# تنظیمات
 LOGIN_URL = "https://marz.taarco.ir/default"
 TARGET_URL = "https://marz.tpo.ir/confirmKolbari"
 OUTPUT_PREFIX = "kolbari_data"
@@ -48,29 +44,51 @@ COLUMNS = [
     "بخش",
     "دهستان",
     "روستا",
-    "وضعیت پرداختی"
+    "وضعیت پرداختی",
 ]
 
 
 def show_welcome():
     welcome_text = """
-[بولد cyan]ربات استخراج اطلاعات کارتابل فرمانداری[/bold cyan]
+[bold cyan]ربات استخراج اطلاعات کارتابل فرمانداری[/bold cyan]
 
-این ابزار اطلاعات جدول کولبرها / مرزنشینانی که سهمیه خود را 
-به کارگزار توکیل نموده‌اند را از تمام صفحات استخراج کرده 
+این ابزار اطلاعات جدول را از تمام صفحات استخراج کرده
 و در فایل اکسل ذخیره می‌کند.
 
 [yellow]مراحل کار:[/yellow]
-1. مرورگر باز می‌شود → شما وارد سامانه شوید
-2. پس از ورود موفق، Enter بزنید
-3. ربات به صورت خودکار تمام صفحات را پیمایش و ذخیره می‌کند
+1. مرورگر Edge باز می‌شود
+2. خودتان وارد سامانه شوید
+3. به این پنجره برگردید و Enter بزنید
 """
-    console.print(Panel(welcome_text, title="[bold green]سامانه مبادلات مرزی - وزارت صمت[/bold green]", border_style="bright_blue", padding=(1, 2)))
+    console.print(
+        Panel(
+            welcome_text,
+            title="[bold green]سامانه مبادلات مرزی[/bold green]",
+            border_style="bright_blue",
+            padding=(1, 2),
+        )
+    )
+
+
+def launch_browser(playwright):
+    try:
+        browser = playwright.chromium.launch(channel="msedge", headless=False, slow_mo=50)
+        return browser, "Microsoft Edge"
+    except Exception as edge_error:
+        try:
+            browser = playwright.chromium.launch(channel="chrome", headless=False, slow_mo=50)
+            return browser, "Google Chrome"
+        except Exception as chrome_error:
+            raise RuntimeError(
+                "Microsoft Edge پیدا نشد. Edge را نصب کنید و دوباره run.bat را بزنید.\n"
+                f"Edge: {edge_error}\nChrome: {chrome_error}"
+            )
 
 
 def extract_rows_from_page(page):
     try:
-        rows_data = page.evaluate("""
+        rows_data = page.evaluate(
+            """
             () => {
                 const results = [];
                 const selectors = [
@@ -94,7 +112,8 @@ def extract_rows_from_page(page):
                 });
                 return results;
             }
-        """)
+            """
+        )
         return rows_data or []
     except Exception as e:
         console.print(f"[red]خطا در استخراج صفحه: {e}[/red]")
@@ -103,7 +122,11 @@ def extract_rows_from_page(page):
 
 def map_to_columns(raw_cells):
     data = {}
-    clean = [c for c in raw_cells if c and c not in ("تایید پرداخت", "عدم تایید پرداخت", "بررسی شده", "بررسی نشده")]
+    clean = [
+        c
+        for c in raw_cells
+        if c and c not in ("تایید پرداخت", "عدم تایید پرداخت", "بررسی شده", "بررسی نشده")
+    ]
     status = ""
     for c in raw_cells:
         if "بررسی" in c:
@@ -125,7 +148,11 @@ def is_next_available(page) -> bool:
             return False
         classes = next_btn.get_attribute("class") or ""
         parent_classes = next_btn.locator("xpath=..").get_attribute("class") or ""
-        disabled = "disabled" in classes or "k-state-disabled" in classes or "disabled" in parent_classes
+        disabled = (
+            "disabled" in classes
+            or "k-state-disabled" in classes
+            or "disabled" in parent_classes
+        )
         return not disabled and next_btn.is_visible()
     except Exception:
         return False
@@ -168,28 +195,37 @@ def main():
     if not Confirm.ask("[bold]آیا آماده‌اید که شروع کنیم؟[/bold]", default=True):
         console.print("[yellow]عملیات لغو شد.[/yellow]")
         return
+
     all_records = []
     page_num = 1
+
     with sync_playwright() as p:
-        console.print("\n[cyan]در حال باز کردن مرورگر...[/cyan]")
-        browser = p.chromium.launch(headless=False, slow_mo=50)
+        console.print("\n[cyan]در حال باز کردن Microsoft Edge...[/cyan]")
+        browser, browser_name = launch_browser(p)
+        console.print(f"[green]مرورگر: {browser_name}[/green]")
         context = browser.new_context(viewport={"width": 1400, "height": 900}, locale="fa-IR")
         page = context.new_page()
+
         try:
             console.print(f"[green]رفتن به صفحه ورود:[/green] {LOGIN_URL}")
             page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=60000)
-            console.print(Panel(
-                "[bold yellow]لطفاً در مرورگر وارد سامانه شوید.[/bold yellow]\n"
-                "پس از ورود موفق و دیدن داشبورد، به این پنجره برگردید و [bold]Enter[/bold] را بزنید.",
-                title="ورود به سامانه", border_style="yellow"
-            ))
+            console.print(
+                Panel(
+                    "[bold yellow]لطفاً در مرورگر وارد سامانه شوید.[/bold yellow]\n"
+                    "پس از ورود موفق، به این پنجره برگردید و [bold]Enter[/bold] را بزنید.",
+                    title="ورود به سامانه",
+                    border_style="yellow",
+                )
+            )
             input()
-            current = page.url
-            if "confirmKolbari" not in current:
+
+            if "confirmKolbari" not in page.url:
                 console.print("[cyan]رفتن به صفحه کارتابل...[/cyan]")
                 page.goto(TARGET_URL, wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(3000)
+
             console.print("[bold green]شروع استخراج داده‌ها...[/bold green]\n")
+
             with Progress(
                 SpinnerColumn(),
                 TextColumn("[progress.description]{task.description}"),
@@ -197,11 +233,15 @@ def main():
                 TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
                 TimeElapsedColumn(),
                 console=console,
-                transient=False
+                transient=False,
             ) as progress:
                 task = progress.add_task("[cyan]در حال استخراج صفحات...", total=None)
+
                 while page_num <= MAX_PAGES:
-                    progress.update(task, description=f"[cyan]صفحه {page_num} | رکوردهای جمع‌آوری شده: {len(all_records)}")
+                    progress.update(
+                        task,
+                        description=f"[cyan]صفحه {page_num} | رکوردها: {len(all_records)}",
+                    )
                     raw_rows = extract_rows_from_page(page)
                     page_records = 0
                     for raw in raw_rows:
@@ -209,10 +249,12 @@ def main():
                         if record.get("کد ملی") or record.get("نام"):
                             all_records.append(record)
                             page_records += 1
-                    console.print(f"  [dim]صفحه {page_num}: {page_records} رکورد استخراج شد[/dim]")
+                    console.print(f"  [dim]صفحه {page_num}: {page_records} رکورد[/dim]")
+
                     if page_num % SAVE_EVERY_N_PAGES == 0 and all_records:
                         partial = save_to_excel(all_records, final=False)
                         console.print(f"  [green]ذخیره میانی: {partial}[/green]")
+
                     if not is_next_available(page):
                         console.print("\n[bold green]به صفحه آخر رسیدیم.[/bold green]")
                         break
@@ -221,31 +263,35 @@ def main():
                         break
                     page_num += 1
                     progress.advance(task)
+
                 progress.update(task, completed=True, description="[green]استخراج تمام شد")
         except Exception as e:
             console.print(f"\n[bold red]خطای غیرمنتظره: {e}[/bold red]")
             import traceback
+
             traceback.print_exc()
         finally:
             browser.close()
+
     if all_records:
         final_file = save_to_excel(all_records, final=True)
-        console.print("\n" + "="*60)
-        console.print(Panel(
-            f"[bold green]عملیات با موفقیت انجام شد![/bold green]\n\n"
-            f"تعداد کل رکوردها: [bold]{len(all_records)}[/bold]\n"
-            f"تعداد صفحات پردازش شده: [bold]{page_num}[/bold]\n"
-            f"فایل ذخیره شده: [bold cyan]{final_file}[/bold cyan]",
-            title="گزارش نهایی", border_style="green"
-        ))
-        if len(all_records) > 0:
-            sample = all_records[:5]
-            table = Table(title="نمونه ۵ رکورد اول", box=box.ROUNDED)
-            for col in COLUMNS[:6]:
-                table.add_column(col, style="cyan")
-            for rec in sample:
-                table.add_row(*[str(rec.get(c, ""))[:20] for c in COLUMNS[:6]])
-            console.print(table)
+        console.print(
+            Panel(
+                f"[bold green]تمام شد[/bold green]\n\n"
+                f"تعداد رکوردها: [bold]{len(all_records)}[/bold]\n"
+                f"صفحات: [bold]{page_num}[/bold]\n"
+                f"فایل: [bold cyan]{final_file}[/bold cyan]",
+                title="گزارش نهایی",
+                border_style="green",
+            )
+        )
+        sample = all_records[:5]
+        table = Table(title="نمونه ۵ رکورد اول", box=box.ROUNDED)
+        for col in COLUMNS[:6]:
+            table.add_column(col, style="cyan")
+        for rec in sample:
+            table.add_row(*[str(rec.get(c, ""))[:20] for c in COLUMNS[:6]])
+        console.print(table)
     else:
         console.print("[bold red]هیچ داده‌ای استخراج نشد.[/bold red]")
 
