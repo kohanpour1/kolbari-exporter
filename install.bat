@@ -48,15 +48,11 @@ if errorlevel 1 (
 )
 
 echo.
-echo [3/3] Installing Chromium for Playwright...
-%PY% -m playwright install chromium
-if errorlevel 1 (
-  echo Browser install failed.
-  pause
-  exit /b 1
-)
-
+echo [3/3] Browser download is skipped.
+echo Playwright CDN is blocked in some regions.
+echo The program uses Microsoft Edge or Google Chrome already installed on this PC.
 echo.
+
 echo ============================================
 echo   Install finished.
 echo   Next: double-click run.bat
