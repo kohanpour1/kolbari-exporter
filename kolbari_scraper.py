@@ -10,7 +10,7 @@ import os
 import datetime
 from typing import List, Dict
 
-import pandas as pd
+from openpyxl import Workbook
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 from rich.console import Console
 from rich.panel import Panel
@@ -178,15 +178,16 @@ def click_next(page) -> bool:
 def save_to_excel(all_data, final: bool = False) -> str:
     if not all_data:
         return ""
-    df = pd.DataFrame(all_data)
-    for col in COLUMNS:
-        if col not in df.columns:
-            df[col] = ""
-    df = df[COLUMNS]
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     suffix = "" if final else f"_partial_{timestamp}"
     filename = f"{OUTPUT_PREFIX}{suffix}.xlsx"
-    df.to_excel(filename, index=False, engine="openpyxl")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "kolbari"
+    ws.append(COLUMNS)
+    for rec in all_data:
+        ws.append([rec.get(col, "") for col in COLUMNS])
+    wb.save(filename)
     return filename
 
 
